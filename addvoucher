@@ -1,0 +1,1942 @@
+// Helpers - start
+/**
+ * @param {string} redirectLink
+ * @returns {boolean}
+ */
+
+function isUrlEmpty(redirectLink) {
+    return [undefined, '', 'javascript:void(0)', 'javascript:void(0);'].indexOf(redirectLink) > -1;}/**
+ * @description Gets form translation for the countdown templates
+ * @returns {Object}
+ */
+
+function getFormTranslation() {
+    var isOnApi = camp.id !== 0;
+    var defaultConfig = {
+        language: 'en_US',
+        translation: {
+            form1: { day: 'Day', hour: 'Hour', minute: 'Minute', second: 'Second' },
+            form2: { day: 'Days', hour: 'Hours', minute: 'Minutes', second: 'Seconds' }
+        }
+    };
+    var language = isOnApi
+        ? Insider.campaign.get(camp.id).lang[0]
+        : ((window.ActionBuilder && ActionBuilder.settings.campaignLang) || '').split(',')[0];
+
+    if (Insider.fns.isUndefined(getFormTranslation.language)) {
+        getFormTranslation.language = Insider.systemRules.call('getLang');
+    }
+
+    if (typeof Insider.utils.pluralForm.translations[language] === 'undefined') {
+        language = getFormTranslation.language;
+    }
+
+    return {
+        language: language || defaultConfig.language,
+        translation: Insider.utils.pluralForm.translations[language] || defaultConfig.translation,
+    };}/**
+ * @description main function to init coupon code Templates
+ */
+
+function initCouponCode() {
+    var self = {};
+
+    var mainWrapper = Insider.dom('.ins-preview-wrapper-' + camp.id);
+    var elements = {
+        insCouponButton: '.ins-coupon-button',
+        clipboardButton: mainWrapper.find('.ins-element-copy-to-clipboard-button'),
+        copyButton: mainWrapper.find('.ins-coupon-button'),
+        insCopyToClipboard: '.ins-copy-to-clipboard',
+        insCopyToClipboardButton: '.ins-element-copy-to-clipboard-button',
+        helloBarWrapper: '.ins-hello-bar-inner',
+        responsiveBanner: '#ins-responsive-banner',
+        inputError: '.ins-input-error-text',
+        checkboxError: '.ins-validation-error',
+        submitButton: '[id^="link-button-"]',
+        slideContainer: '.ins-slider-container',
+        giftWrapper: '.ins-responsive-pick-a-gift__gifts',
+        selectedGift: '.ins-responsive-pick-a-gift__gift.selected',
+    };
+    var coupon = 'sp-info-c-' + camp.id;
+    var isOnActionBuilder = camp.id === 0;
+
+    self.construct = function () {
+        setCouponStatus(); // helper
+
+        if (isOnActionBuilder) {
+            return false;
+        }
+
+        self.triggerCoupon();
+        self.triggerClipBoard();
+        self.setEvents();
+    };
+
+    self.triggerCoupon = function () {
+        if (!self.isCouponExist()) {
+            self.getCoupon();
+        } else {
+            self.useCoupon();
+        }
+    };
+
+    self.triggerClipBoard = function () {
+        if (typeof InsClipboard === 'undefined') {
+            Insider.request.script({
+                src: Insider.__external.EITRI_URL + 'clipboard.min.js',
+                success: self.setCopyButton,
+            });
+        } else {
+            self.setCopyButton();
+        }
+    };
+
+    self.setEvents = function () {
+        var clickEvent = 'click.insSideMenuCoupon';
+
+        Insider.eventManager.on(clickEvent, elements.clipboardButton, function () {
+            var $this = Insider.dom(this);
+            var backgroundColor = $this.parent().data('after-click-color') || '#515252';
+            var $couponButton = Insider.dom(elements.helloBarContainer).exists()
+                ? Insider.dom(elements.helloBarContainer).find(elements.insCouponButton)
+                : $this.closest(elements.insCouponButton);
+            var afterClickText = $this.parent().attr('data-after-click-text') || '#{{After Click Text}}';
+
+            if (Insider.dom(elements.slideContainer).exists() && $couponButton.attr('data-multiple-settings')) {
+                $couponButton =  $this;
+            }
+
+            $this.text(afterClickText);
+
+            $couponButton
+                .attr('style', $couponButton.attr('style') + '; background-color: ' + backgroundColor + ' !important;');
+        });
+    };
+
+    /**
+     * @returns {boolean}
+     */
+    self.isCouponExist = function () {
+        return Insider.storage.get(coupon, 'localStorage', true) !== null;
+    };
+
+    self.useCoupon = function () {
+        var couponCode = self.isCouponExist() ? Insider.storage.get(coupon, 'localStorage', true) : '';
+
+        if (couponCode) {
+            var couponContent = Insider.dom(elements.insCopyToClipboard, mainWrapper);
+
+            elements.clipboardButton.attr('data-clipboard-text', couponCode);
+
+            couponContent.parent().attr({
+                'aria-label': `Coupon Code: ${couponCode}`,
+                'tabindex': '0',
+                'aria-hidden': 'false',
+            });
+
+            couponContent.html(couponContent.html().replace('@COUPONCODE', couponCode)).attr('aria-hidden', 'true');
+        }
+    };
+
+    self.getCoupon = function () {
+        if (!Insider.__external['insGetCoupon' + camp.id]) {
+            Insider.__external['insGetCoupon' + camp.id] = true;
+
+            if (!mainWrapper.find(elements.responsiveBanner).exists()) {
+                Insider.eventManager.dispatch('getCoupon' + camp.id, self.useCoupon);
+            } else {
+                const submitButtonSelector = `.ins-preview-wrapper-${camp.id} ${elements.submitButton}`
+
+                Insider.eventManager
+                    .off('click.insGetCoupon', submitButtonSelector)
+                    .on('click.insGetCoupon', submitButtonSelector, () => {
+                        mainWrapper = Insider.dom(`.ins-preview-wrapper-${camp.id}`);
+
+                        const isPickAGift = Insider.dom(elements.giftWrapper).exists();
+                        const isGiftSelectionValid = (isPickAGift &&  Insider.dom(elements.selectedGift).exists())
+                            || !isPickAGift;
+
+                        if (!mainWrapper.find(elements.inputError).exists()
+                            && !mainWrapper.find(elements.checkboxError).exists()
+                            && mainWrapper.find(elements.insCopyToClipboard).exists()
+                            && isGiftSelectionValid
+                        ) {
+                            Insider.eventManager.dispatch('getCoupon' + camp.id, self.useCoupon);
+                        }
+                    });
+            }
+        }
+    };
+
+    self.setCopyButton = function () {
+        Insider.eventManager.dispatch('setCopyButton' + camp.id, elements.insCopyToClipboardButton);
+    };
+
+    self.construct();}/**
+ * @param {boolean|undefined} status
+ * @returns {void}
+ */
+function setCouponStatus(status) {
+    var $couponButton = Insider.dom('.ins-element-copy-to-clipboard-button');
+    var hasCoupon = status
+        || '#{{Show Coupon Code}}' === 'block'
+        || '#{{Coupon Code}}' === 'block'
+        || '#{{Coupon}}' === 'true'
+        || '#{{Coupon}}' === 'block'
+        || $couponButton.closest('.ins-add-element-area').exists();
+
+    $couponButton.attr('data-coupon-status', hasCoupon);}/**
+ * @returns {boolean}
+ */
+
+function isArabic() {
+    const rightToLeftLanguages = [
+        'ar_AR', // Arabic
+        'ar_AE', // Arabic (United Arab Emirates)
+        'ar_DZ', // Arabic (Algeria)
+        'ar_EG', // Arabic (Egypt)
+        'ar_IQ', // Arabic (Iraq)
+        'ar_JO', // Arabic (Jordan)
+        'ar_KW', // Arabic (Kuwait)
+        'ar_LB', // Arabic (Lebanon)
+        'ar_LY', // Arabic (Libya)
+        'ar_MA', // Arabic (Morocco)
+        'ar_OM', // Arabic (Oman)
+        'ar_QA', // Arabic (Qatar)
+        'ar_SA', // Arabic (Saudi Arabia)
+        'ar_SD', // Arabic (Sudan)
+        'ar_SY', // Arabic (Syria)
+        'ar_TN', // Arabic (Tunisia)
+        'ar_YE', // Arabic (Yemen)
+        'fa_IR', // Persian (Iran)
+        'fa_AF', // Persian (Afghanistan - Dari)
+        'ur_PK', // Urdu (Pakistan)
+        'ur_IN', // Urdu (India)
+        'he_IL', // Hebrew (Israel)
+        'yi', // Yiddish
+        'ps_AF', // Pashto (Afghanistan)
+        'ku_TR', // Kurdish (Turkey)
+        'ku_IR', // Kurdish (Iran)
+        'ku_IQ', // Kurdish (Iraq)
+        'ug_CN', // Uyghur (China)
+        'sd_IN', // Sindhi (India)
+        'sd_PK', // Sindhi (Pakistan)
+        'ckb_IQ', // Central Kurdish (Iraq)
+        'ckb_IR', // Central Kurdish (Iran)
+    ];
+
+    return rightToLeftLanguages.includes(Insider.systemRules.call('getLang'));}function applyCloseButtonSettings () {
+    const isOnApi = camp.id !== 0;
+
+    if (!isOnApi) {
+        return;
+    }
+
+    const previewWrapper = `.ins-preview-wrapper-${camp.id}`;
+    const ENUMS = {
+        SELECTORS: {
+            CLOSE_BUTTON_WRAPPER: `${previewWrapper} .ins-element-close-button`,
+            CLOSE_BUTTON_CONTENT: `${previewWrapper} .ins-element-content`
+        },
+        CLASSES: {
+            HIDE_ELEMENT: 'ins-display-none'
+        },
+        ATTRIBUTES: {
+            CLOSE_BUTTON_DELAY_STATUS: 'close-button-delay-status',
+            CLOSE_BUTTON_DELAY_VALUE: 'close-button-delay-value'
+        }
+    };
+    const { SELECTORS, CLASSES, ATTRIBUTES } = ENUMS;
+    const $closeButtonWrapper = Insider.dom(SELECTORS.CLOSE_BUTTON_WRAPPER);
+    const $closeButton = $closeButtonWrapper.find(SELECTORS.CLOSE_BUTTON_CONTENT);
+    const closeButtonDelayStatus = $closeButton.attr(ATTRIBUTES.CLOSE_BUTTON_DELAY_STATUS) === 'true';
+    const closeButtonDelayValue = Number($closeButton.attr(ATTRIBUTES.CLOSE_BUTTON_DELAY_VALUE)) || 1;
+
+    Insider.__external.closeButtonVisibility = Insider.__external.closeButtonVisibility || {};
+
+    const visibilityMap = Insider.__external.closeButtonVisibility;
+
+    if (visibilityMap[camp.id]?.revealed) {
+        $closeButtonWrapper.removeClass(CLASSES.HIDE_ELEMENT);
+
+        return;
+    }
+
+    if (closeButtonDelayStatus) {
+        $closeButtonWrapper.addClass(CLASSES.HIDE_ELEMENT);
+
+        setTimeout(() => {
+            $closeButtonWrapper.removeClass(CLASSES.HIDE_ELEMENT);
+
+            visibilityMap[camp.id] = { revealed: true };
+        }, closeButtonDelayValue * 1000);
+    }}/**
+ * @param {string} type
+ * @param {int} number
+ * @returns {string}
+ */
+
+function getNumberTranslation(type, number) {
+    const $timeTextsWrapper = Insider.dom(`.ins-preview-wrapper-${camp.id} .insCountdownWrapper > .insCountdown`);
+    const config = JSON.parse($timeTextsWrapper.attr('data-countdown-translation') || '{}');
+
+    if (config.translation && config.rules) {
+        return getTranslationFromConfig(type, number, config);
+    }
+
+    var formTranslation = getFormTranslation();
+    var campLang = formTranslation.language;
+    var dateTrans = formTranslation.translation;
+
+    return Insider.utils.pluralForm.getFormText(
+        campLang,
+        number,
+        [
+            dateTrans.form1[type],
+            (dateTrans.form2 || [])[type],
+            (dateTrans.form3 || [])[type],
+            (dateTrans.form4 || [])[type],
+        ]
+    );}/**
+ * @description used to redirect when clicked on the wrapper
+ * @param {Object} config
+ * @param {string} config.wrapper
+ * @param {string} config.redirectLink
+ * @param {string} [config.logClass]
+ * @param {boolean} [config.newTab]
+ */
+
+function manageRedirect(config) {
+    if (camp.id !== 0 && !isUrlEmpty(config.redirectLink)) {
+        $wrapper = Insider.dom(`.ins-preview-wrapper-${camp.id} ${config.wrapper}`);
+        var namespace = '.insWrapperRedirect';
+        var elementLinkClass = 'ins-element-link';
+
+        $wrapper.css('cursor', 'pointer').addClass(elementLinkClass);
+
+        Insider.eventManager.off(namespace, $wrapper).on('click' + namespace, $wrapper, function (event) {
+            var $element = Insider.dom(event.target);
+            var isNewTab = typeof config.newTab === 'string' ? config.newTab !== 'false' : config.newTab;
+            const tagName = ($element.getNode(0) || {}).tagName || '';
+            const isSpanHasLink = tagName === 'SPAN' && $element.attr('data-href');
+            const isSubLinkElement = isSpanHasLink && event.target === event.currentTarget;
+            const hasSubLink = Insider.dom(event.currentTarget).find('[data-href]');
+            const isClickedOnSubLink = isSpanHasLink && event.target !== event.currentTarget;
+            const isValidElement = tagName !== 'A' && ($element.attr('class') || '')
+                .match(/ins-own-link-available|ins-close-button/) === null;
+            const $closest = $element.closest('div');
+            const isCloseButton = $closest.attr('id') && $closest.attr('id').indexOf('close-button-') !== -1
+                && $closest.closest('.ins-element-close-button').length > 0;
+
+            if ((!isClickedOnSubLink || isSubLinkElement)
+                && (isValidElement || (hasSubLink && hasSubLink.nodes && hasSubLink.nodes.length > 0))
+                && !isCloseButton) {
+                var $clickJoinElement = Insider.dom(`.ins-preview-wrapper-${camp.id} ${config.logClass}`);
+
+                if ($clickJoinElement.exists()) {
+                    $clickJoinElement.click();
+                }
+
+                if (isNewTab) {
+                    window.open(config.redirectLink, '_blank');
+                } else {
+                    window.location.href = config.redirectLink;
+                }
+
+                return true;
+            }
+        });
+    }}/**
+ * @description init countdown
+ * @param {string} mainWrapper
+ * @returns {void}
+ */
+
+function countdown(mainWrapper) {
+    var enums = {
+        countdownContent: `.ins-preview-wrapper-${camp.id} .insCountdownWrapper > .insCountdown`,
+        countdownElement: '.ins-element-countdown',
+        contentWrapper: '.ins-content-wrapper',
+        elementContent: '.ins-element-content',
+        couponContent: '.ins-coupon-content',
+        days: '.ins-days',
+        hours: '.ins-hours',
+        minutes: '.ins-min',
+        seconds: '.ins-sec',
+        firstFigure: '.ins-figure:nth-child(1)',
+        secondFigure: '.ins-figure:nth-child(2)',
+        top: '.top',
+        bottom: '.bottom',
+        topBack: '.top-back',
+        bottomBack: '.bottom-back',
+        countTitle: '.count-title',
+        appTemplateSettings: '[data-template-settings]',
+        requestUrls: {
+            countdown: Insider.__external.EITRI_URL + 'ins-countdown.js',
+            animation: Insider.__external.EITRI_URL + 'ins-animation.js',
+        },
+        announcer: '.ins-countdown-announcer',
+    };
+    var wrapperElement = Insider.dom(mainWrapper);
+
+    if (!Insider.dom(enums.countdownElement).exists() && !Insider.dom(enums.appTemplateSettings).exists()) {
+        wrapperElement.show();
+
+        return;
+    }
+
+    Insider.request.script({
+        src: enums.requestUrls.countdown,
+        success: function () {
+            Insider.request.script({ src: enums.requestUrls.animation, success: templateInit });
+        }
+    });
+
+    /**
+     * @returns {void}
+     */
+    var templateInit = function () {
+        var contentWrapper = Insider.dom(enums.contentWrapper + '-' + camp.id);
+        var countdownElement = contentWrapper.find(enums.countdownElement).find(enums.elementContent);
+        var couponElement = contentWrapper.find(enums.couponContent);
+
+        if (couponElement.exists()) {
+            initCouponCode();
+        }
+
+        if (!countdownElement.exists()) {
+            wrapperElement.show();
+
+            countdownElement.remove();
+
+            return;
+        }
+
+        var days = Insider.dom(enums.days, countdownElement);
+        var hours = Insider.dom(enums.hours, countdownElement);
+        var minutes = Insider.dom(enums.minutes, countdownElement);
+        var seconds = Insider.dom(enums.seconds, countdownElement);
+        let isStarted = false;
+        const $countdownContent = Insider.dom(enums.countdownContent);
+
+        var $dayFigureOne = days.find(enums.firstFigure);
+        var $dayFigureTwo = days.find(enums.secondFigure);
+        var $hourFigureOne = hours.find(enums.firstFigure);
+        var $hourFigureTwo = hours.find(enums.secondFigure);
+        var $minuteFigureOne = minutes.find(enums.firstFigure);
+        var $minuteFigureTwo = minutes.find(enums.secondFigure);
+        var $secondFigureOne = seconds.find(enums.firstFigure);
+        var $secondFigureTwo = seconds.find(enums.secondFigure);
+
+        /**
+         * @param {number} value
+         * @param {jQuery} $figureOne
+         * @param {jQuery} $figureTwo
+         * @returns {void}
+         */
+        var checkTime = function (value, $figureOne, $figureTwo) {
+            var newFirstDigit = (value || 0).toString().charAt(0);
+            var newSecondDigit = (value || 0).toString().charAt(1);
+            var $figureOneDigit = $figureOne.find(`${enums.top}:visible`).eq(0).html();
+            var $figureTwoDigit = $figureTwo.find(`${enums.top}:visible`).eq(0).html();
+
+            if (value >= 10) {
+                // Animate only if the figure has changed
+                if ($figureOneDigit !== newFirstDigit) {
+                    animateFigure($figureOne, newFirstDigit);
+                }
+
+                if ($figureTwoDigit !== newSecondDigit) {
+                    animateFigure($figureTwo, newSecondDigit);
+                }
+            } else {
+                // If we are under 10, replace first figure with 0
+                if ($figureOneDigit !== '0') {
+                    animateFigure($figureOne, 0);
+                }
+
+                if ($figureTwoDigit !== newFirstDigit) {
+                    animateFigure($figureTwo, newFirstDigit);
+                }
+            }
+        };
+
+        /**
+         * @param {jQuery} $figure
+         * @param {number} value
+         * @returns {void}
+         */
+        var animateFigure = function ($figure, value) {
+            var $topPart = $figure.find(enums.top);
+            var $bottomPart = $figure.find(enums.bottom);
+            var $backTopPart = $figure.find(enums.topBack);
+            var $backBottomPart = $figure.find(enums.bottomBack);
+
+            // Before we begin, change the back value
+            $backTopPart.find('span').html(value);
+
+            // Also change the back bottom value
+            $backBottomPart.find('span').html(value);
+
+            if ('#{{Design}}' !== 'ins-countdown-default') {
+                $topPart.html(value);
+                $bottomPart.html(value);
+
+                return;
+            }
+
+            // Then animate
+            window.InsAnimation.Animate.to($topPart, 0.8, {
+                rotationX: '-180deg',
+                transformPerspective: 300,
+                ease: window.InsAnimation.Quart.easeOut,
+                onComplete: function () {
+                    $topPart.html(value);
+                    $bottomPart.html(value);
+                    window.InsAnimation.Animate.set($topPart, {rotationX: 0});
+                }
+            });
+
+            window.InsAnimation.Animate.to($backTopPart, 0.8, {
+                rotationX: 0,
+                transformPerspective: 300,
+                ease: window.InsAnimation.Quart.easeOut,
+                clearProps: 'all'
+            });
+        };
+
+        if (Insider.__external['camp:countdown:no' + camp.id]) {
+            clearInterval(Insider.__external['camp:countdown:no' + camp.id]);
+        }
+
+        $countdownContent.attr('aria-hidden', 'true');
+        $countdownContent.children().attr('aria-hidden', 'true');
+
+        const $accessibilityAnnouncer = Insider.dom('<div>').attr({
+            'aria-live': 'assertive',
+            'aria-atomic': 'true',
+            'class': 'ins-countdown-announcer',
+            'style': 'position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden;',
+        });
+
+        Insider.dom(enums.announcer).remove();
+
+        $countdownContent.after($accessibilityAnnouncer);
+
+        const countdown = new insCountdown(
+            {
+                campID: camp.id,
+                type: countdownElement.attr('data-countdown-type'),
+                timerEndHour: countdownElement.attr('data-countdown-hour'),
+                timerEndMinute: countdownElement.attr('data-countdown-minute'),
+                recurringStartHour: countdownElement.attr('data-countdown-recurring-start-hour'),
+                recurringEndHour: countdownElement.attr('data-countdown-recurring-end-hour'),
+                endDate: countdownElement.attr('data-countdown-end-date'),
+                endHour: countdownElement.attr('data-countdown-end-hour'),
+                closeOnClick: countdownElement.attr('data-countdown-close') || 'off',
+                countdownSecond: countdownElement.attr('data-countdown-second') || 'off',
+                countdownHideDays: countdownElement.attr('data-countdown-hide-days') || 'off',
+                elements: {
+                    days: days,
+                    hours: hours,
+                    minutes: minutes,
+                    seconds: seconds
+                }
+            },
+            function (values) {
+                const dayTrans = getNumberTranslation('day', values.days) || 'Days';
+                const hourTrans = getNumberTranslation('hour', values.hours) || 'Hours';
+                const minuteTrans = getNumberTranslation('minute', values.minutes) || 'Minutes';
+                const secondTrans = getNumberTranslation('second', values.seconds) || 'Seconds';
+
+                Insider.dom(enums.countTitle, days).html(dayTrans);
+                Insider.dom(enums.countTitle, hours).html(hourTrans);
+                Insider.dom(enums.countTitle, minutes).html(minuteTrans);
+                Insider.dom(enums.countTitle, seconds).html(secondTrans);
+
+                // Days
+                checkTime(values.days, $dayFigureOne, $dayFigureTwo);
+                // Hours
+                checkTime(values.hours, $hourFigureOne, $hourFigureTwo);
+                // Minutes
+                checkTime(values.minutes, $minuteFigureOne, $minuteFigureTwo);
+                // Seconds
+                checkTime(values.seconds, $secondFigureOne, $secondFigureTwo);
+
+                const result = `${values.days > 0 ? `${values.days} ${dayTrans} ` : ''}
+                    ${values.hours > 0 ? `${values.hours} ${hourTrans} ` : ''}
+                    ${values.minutes > 0 ? `${values.minutes} ${minuteTrans} ` : ''}
+                    ${values.seconds} ${secondTrans}`;
+
+                if (!isStarted || values.seconds % 30 === 0) {
+                    const $announcer = Insider.dom(enums.announcer);
+
+                    $announcer.html('').text(`Countdown: ${result}`);
+
+                    isStarted = true;
+                }
+
+                wrapperElement.show();
+            }
+        );
+
+        Insider.__external['camp:countdown:no' + camp.id] = countdown.countInterval;
+
+        initCouponCode();
+    };}/**
+ * @returns {void}
+ */
+function setCountdownTextPadding() {
+    var countdownDesign = '#{{Design}}';
+    var countdownTextVisibility = '#{{Show Countdown Text}}';
+    var $countdownSeparator = Insider.dom('.ins-countdown-separator');
+    var height;
+
+    if (countdownDesign === 'ins-countdown-big-numbers'
+        || countdownDesign === 'ins-countdown-digital-dark'
+        || countdownDesign === 'ins-countdown-digital-white') {
+        height = 'auto';
+    } else if (countdownTextVisibility === 'block' && countdownDesign === 'ins-countdown-default') {
+        height = 'calc(46px + (#{{Countdown Text Padding}}px * 1.9))';
+    } else if (countdownTextVisibility === 'block') {
+        height = 'calc(46px + #{{Countdown Text Padding}}px)';
+    } else {
+        height = '32px';
+    }
+    
+    $countdownSeparator.css('height', height);}// eslint-disable-next-line prefer-arrow-callback
+function conversationTrigger () {
+    Insider.eventManager.once('click', '.ins-element-content[data-button-action="triggerConversation"]', event => {
+        if (
+            !event
+            || !(event.currentTarget instanceof HTMLElement)
+            || event.currentTarget.dataset.buttonAction !== 'triggerConversation'
+        ) {
+            return;
+        }
+
+        const isOnApi = camp.id !== 0;
+
+        if (!window.startChatWithText) {
+            if (!isOnApi) {
+                window.Insider.__external.skeleton?.conversationStarter?.handleClick(event);
+            }
+
+            return;
+        }
+
+        const message = event.currentTarget.innerText.trim();
+
+        window.startChatWithText(message);
+    });}// eslint-disable-next-line prefer-arrow-callback
+function setPageTransition () {
+    const previewWrapper = `.ins-preview-wrapper-${camp.id}`;
+    /** @type {any} */
+    const externalStorage = Insider.__external;
+    const classes = {
+        activeSlide: 'ins-active-slide',
+        pointerScale: 'ins-pointer-scale',
+        autoTransition: 'ins-slider-auto-transition',
+    };
+    const attributes = {
+        pageDuration: 'page-duration',
+        animationSpeed: 'animation-speed',
+        dataSlide: 'data-insider-slide',
+    };
+    const timeOuts = {
+        oneSecond: 1000,
+    };
+    const selectors = {
+        templateContainer: '#template-container',
+        sliderPage: '.ins-slider-page',
+        sliderContainer: '.ins-slider-container',
+        bannerLayoutContainer: `${previewWrapper} .ins-responsive-banner-layout-container`,
+    };
+
+    /**
+     * @param {string} timeoutName
+     * @returns {void}
+     */
+    const clearTimeoutForContainer = timeoutName => {
+        if (externalStorage[timeoutName]) {
+            clearTimeout(externalStorage[timeoutName]);
+        }
+    };
+
+    /**
+     * @returns {void}
+     */
+    const resetPageTransitions = () => {
+        Insider.dom(selectors.bannerLayoutContainer).each(index => {
+            const timeoutName = `camp:pageTransition:timeout:${camp.id}:${index}`;
+
+            clearTimeoutForContainer(timeoutName);
+        });
+    };
+
+    /**
+     * @returns {void}
+     */
+    const applyPageTransitionSettings = () => {
+        const { pageDuration: pageDurationAttribute, animationSpeed: animationSpeedAttribute, dataSlide } = attributes;
+        const {
+            templateContainer,
+            bannerLayoutContainer,
+            sliderPage,
+            sliderContainer: sliderContainerSelector,
+        } = selectors;
+        const pageDurationDefault = '5';
+        const animationSpeedDefault = '0.5';
+
+        resetPageTransitions();
+
+        if (Insider.dom(templateContainer).exists()) {
+            return;
+        }
+
+        const { activeSlide, autoTransition } = classes;
+        const sliderContainers = Insider.dom(bannerLayoutContainer);
+
+        sliderContainers.each((index, container) => {
+            const $container = Insider.dom(container);
+            let pageDuration = $container.attr(pageDurationAttribute);
+            let animationSpeed = $container.attr(animationSpeedAttribute);
+
+            if (!pageDuration) {
+                pageDuration = pageDurationDefault;
+            }
+
+            if (!animationSpeed) {
+                animationSpeed = animationSpeedDefault;
+            }
+
+            const pageDurationNum = parseFloat(String(pageDuration).replace(',', '.'));
+            const animationSpeedNum = parseFloat(String(animationSpeed).replace(',', '.'));
+            const pageDurationStr = String(pageDurationNum);
+            const animationSpeedStr = String(animationSpeedNum);
+            const sliderContainer = Insider.dom(container).find(sliderContainerSelector);
+            const sliderPages = Insider.dom(container).find(sliderPage);
+            const totalPages = sliderPages.length;
+
+            if (sliderContainer.exists() && totalPages > 1) {
+                let initialPageIndex = 0;
+
+                sliderPages.each((pageIndex, page) => {
+                    const $page = Insider.dom(page);
+
+                    if ($page.hasClass(activeSlide)) {
+                        initialPageIndex = pageIndex;
+
+                        const activeSlideData = $page.attr(dataSlide);
+
+                        if (activeSlideData !== undefined && activeSlideData !== null) {
+                            const dataIndex = parseInt(activeSlideData);
+
+                            if (!Number.isNaN(dataIndex) && dataIndex >= 0 && dataIndex < totalPages) {
+                                initialPageIndex = dataIndex;
+                            }
+                        }
+                    }
+                });
+
+                sliderContainer.css({
+                    '--ins-page-duration': `${pageDurationStr}s`,
+                    '--ins-animation-speed': `${animationSpeedStr}s`,
+                    '--child-count': String(totalPages),
+                    '--active-page': String(initialPageIndex),
+                });
+                sliderContainer.addClass(autoTransition);
+
+                const timeoutName = `camp:pageTransition:timeout:${camp.id}:${index}`;
+                let currentPageIndex = initialPageIndex;
+
+                clearTimeoutForContainer(timeoutName);
+
+                const scheduleNextTransition = () => {
+                    externalStorage[timeoutName] = setTimeout(() => {
+                        goToNextPage();
+                    }, pageDurationNum * timeOuts.oneSecond);
+                };
+
+                const goToNextPage = () => {
+                    const previousPageIndex = currentPageIndex;
+
+                    currentPageIndex = (currentPageIndex + 1) % totalPages;
+
+                    sliderPages.removeClass(activeSlide);
+                    sliderPages.eq(currentPageIndex).addClass(activeSlide);
+
+                    if (previousPageIndex === totalPages - 1 && currentPageIndex === 0) {
+                        const [containerNode] = sliderContainer.nodes;
+                        const lastPage = /** @type {Element} */ (containerNode.lastElementChild);
+                        const firstPage = /** @type {Element} */ (containerNode.firstElementChild);
+
+                        sliderContainer.css('transition', 'none');
+                        containerNode.insertBefore(lastPage, firstPage);
+                        sliderContainer.css('--active-page', '0');
+
+                        requestAnimationFrame(() => {
+                            requestAnimationFrame(() => {
+                                sliderContainer.css({ transition: '', '--active-page': '1' });
+
+                                setTimeout(() => {
+                                    sliderContainer.css('transition', 'none');
+                                    containerNode.appendChild(lastPage);
+                                    sliderContainer.css('--active-page', '0');
+
+                                    requestAnimationFrame(() => {
+                                        requestAnimationFrame(() => {
+                                            sliderContainer.css('transition', '');
+                                        });
+                                    });
+                                }, animationSpeedNum * timeOuts.oneSecond);
+                            });
+                        });
+                    } else {
+                        sliderContainer.css('--active-page', String(currentPageIndex));
+                    }
+
+                    scheduleNextTransition();
+                };
+
+                scheduleNextTransition();
+            }
+        });
+    };
+
+    Insider.eventManager.on('pageTransition.updated', () => {
+        applyPageTransitionSettings();
+    });
+
+    applyPageTransitionSettings();}// Helpers - end
+var previewWrapper = '.ins-preview-wrapper-' + camp.id;
+var responsiveBanner = {
+    notificationContent: '.ins-notification-content-' + camp.id,
+    elementContainer: previewWrapper + ' .ins-responsive-banner-element-container',
+    closeButton: previewWrapper + ' .ins-element-close-button',
+    rtl: 'ins-responsive-banner-rtl',
+    defaultCursor: 'ins-default-cursor',
+    redirectLink: '#{{Top Bar Link}}',
+    newTab: '#{{Open In New Tab}}',
+    image: previewWrapper + ' .ins-element-image',
+    resetPaddingClass: 'ins-reset-padding',
+    layoutWrapper: previewWrapper + ' .ins-responsive-banner-layout-container:visible .ins-layout-wrapper,' +
+        previewWrapper + ' .ins-responsive-banner-layout-container:visible a.ins-element-link [data-href]',
+};
+var elementLibrary = {
+    image: previewWrapper + ' .ins-sticker-element',
+    text: previewWrapper + ' .adaptive-title',
+    countdown: previewWrapper + ' .ins-countdown-element-content',
+    button: previewWrapper + ' .ins-adaptive-button-wrapper',
+    couponCode: previewWrapper + ' .ins-coupon-content',
+};
+var isOnApi = camp.id !== 0;
+var redirectList = [
+    {
+        wrapper: responsiveBanner.notificationContent,
+        redirectLink: responsiveBanner.redirectLink,
+        newTab: responsiveBanner.newTab,
+    }
+];
+
+/**
+ * @returns {void}
+ */
+var initialize = function () {
+    applyCloseButtonSettings();
+    initTemplate();
+    setEvents();
+    setCountdownTextPadding();
+};
+
+/**
+ * @returns {boolean}
+ */
+var initTemplate = function () {
+    removeImagePadding();
+    setAllRedirectLink();
+    setPageTransition();
+
+    if (isArabic()) {
+        changeRightToLeft();
+    }
+
+    countdown(previewWrapper);
+    setDefaultCursor();
+
+    if (Insider.dom(elementLibrary.couponCode).exists()) {
+        initCouponCode();
+    }
+
+    return true;
+};
+
+/**
+ * @returns {void}
+ */
+var removeImagePadding = function () {
+    Insider.dom(responsiveBanner.image).parent().addClass(responsiveBanner.resetPaddingClass);
+};
+
+/**
+ * @returns {void}
+ */
+var setAllRedirectLink = function () {
+    Insider.dom(responsiveBanner.layoutWrapper).each(function (key, element) {
+        var $that = Insider.dom(element);
+        var redirectObject = {
+            wrapper: '#' + $that.attr('id'),
+            redirectLink: $that.attr('data-href'),
+            newTab: $that.attr('data-blank'),
+        };
+
+        redirectList.push(redirectObject);
+    });
+
+    callManageRedirect();
+};
+
+/**
+ * @returns {void}
+ */
+var callManageRedirect = function () {
+    redirectList.forEach(function(value) {
+        manageRedirect({
+            wrapper: value.wrapper,
+            redirectLink: value.redirectLink,
+            newTab: value.newTab,
+        });
+    });
+};
+
+/**
+ * @returns {void}
+ */
+var changeRightToLeft = function () {
+    Insider.dom(responsiveBanner.elementContainer + ', ' + responsiveBanner.closeButton).addClass(responsiveBanner.rtl);
+};
+
+/**
+ * @returns {void}
+ */
+var setDefaultCursor = function () {
+    if (isOnApi) {
+        Insider.dom(elementLibrary.image + ', ' + elementLibrary.couponCode + ', ' +
+            elementLibrary.countdown + ', ' + elementLibrary.button + ', ' + elementLibrary.text)
+            .addClass(responsiveBanner.defaultCursor);
+    }
+};
+
+/**
+ * @returns {void}
+ */
+var setEvents = function () {
+    Insider.eventManager.once(`resize.responsiveBanner:${camp.id}`, window, Insider.fns.debounce(initialize, 250));
+
+    Insider.eventManager.once('framelessInited' + camp.id, function () {
+        initialize();
+    });
+};
+
+initialize();
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+(function($) {
+  'use strict';
+
+  // 1. Data configurations feed URL setup
+  const DATA_SOURCE_URL = 'https://cdn.jsdelivr.net/gh/raymondwoocheil/sehk-json-repo@main/sehk-promotion-component.json'; 
+
+  // 2. Localization Dictionaries
+  const dictionary = {
+    '/hk/': {
+      headerTitle: '限時優惠碼',
+      voucherPre: '優惠碼: ',
+      copyBtn: '複製',
+      copiedBtn: '已複製',
+      applyBtn: '兌換',
+      endSoon: '即將結束',
+      expired: '已結束',
+      tncTooltip: '受條款及細則約束。按此了解更多。',
+      tncInlineLabel: '條款及細則',
+      toggleShowMore: '更多優惠碼',
+      toggleCollapse: '收起',
+      cartTooltipLabel: '有可用優惠券',
+      productSummaryLabel: (n, discount) => `限時優惠碼 兌換額外高達<strong class="hk-promo-text-blue">${discount}</strong>`,
+      dateString: (d) => `有效日期 ${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`,
+      dateStringShort: (d) => `有效至 ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
+    },
+    '/hk_en/': {
+      headerTitle: 'Grab & save',
+      voucherPre: 'Voucher: ',
+      copyBtn: 'Copy',
+      copiedBtn: 'Copied',
+      applyBtn: 'Apply',
+      endSoon: 'End soon',
+      expired: 'Expired',
+      tncTooltip: 'Terms and Conditions apply. Click to learn more.',
+      tncInlineLabel: 'Terms & Conditions',
+      toggleShowMore: 'Show more',
+      toggleCollapse: 'Show less',
+      cartTooltipLabel: 'Vouchers available',
+      productSummaryLabel: (n, discount) => `${n} vouchers available. Get up to <strong class="hk-promo-text-blue">${discount}</strong>`,
+      dateString: (d) => {
+        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        return `Valid date: ${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+      },
+      dateStringShort: (d) => `Valid til ${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
+    }
+  };
+
+  // 3. Runtime Environment Configurations Matrix (Clock Synchronized: June 11, 2026)
+  const currentUrl = window.location.href;
+  const currentLang = currentUrl.includes('/hk_en/') ? '/hk_en/' : '/hk/';
+  const locale = dictionary[currentLang];
+  const now = new Date();
+
+  // 4. Page Type Automation Discovery Routine Layer
+  function detectPageContextMode() {
+    if (currentUrl.includes('/cart') || currentUrl.includes('/checkout')) {
+      return 'cart';
+    } else if ($('.cart-item__sku').length > 0 || $('.voucher-applied-code__name').length > 0) {
+      return 'cart';
+    } else if (
+      /\/(smartphones|tvs|lifestyle-tvs|watches|audio-sound|tablets|audio-devices|projectors|movable-screens|refrigerators|washers-and-dryers|air-conditioners|monitors|computers|vacuum-cleaners)\//i.test(currentUrl) ||
+      /\/buy\/?$/i.test(currentUrl) ||
+      $('.pdd39-anchor-nav__info-sku').length > 0 ||
+      $('meta[property="product:id"]').length > 0
+    ) {
+      return 'product';
+    }
+    return 'campaign';
+  }
+
+  $(document).ready(function() {
+    const pageMode = detectPageContextMode();
+    fetchPromotionEngine(pageMode);
+    /*initCartObserver(pageMode);*/
+  });
+
+  function fetchPromotionEngine(pageMode) {
+    const cacheBusterUrl = DATA_SOURCE_URL + '?t=' + new Date().getTime();
+
+    $.ajax({
+      url: cacheBusterUrl,
+      dataType: 'json',
+      cache: false, 
+      success: function(data) {
+        if (data && data.promotions) {
+          orchestrateDataPipeline(data.promotions, pageMode);
+        }
+      },
+      error: function(err) {
+        console.error('System Data Execution Exception logged:', err);
+      }
+    });
+  }
+
+  function orchestrateDataPipeline(promotions, pageMode) {
+    const matchedActiveCollection = [];
+    const matchedExpiredCollection = [];
+
+    // TESTING OVERRIDES HOOKS: Fallback to real DOM/Context only if simulations aren't set
+    const evalNow = window.__simulatedTime__ || now;
+    const evalUrl = window.__simulatedUrl__ || currentUrl;
+    
+    let visibleCartSkus = [];
+    if (window.__simulatedSkus__) {
+      visibleCartSkus = window.__simulatedSkus__.map(s => s.trim().toUpperCase());
+    } else {
+      $('.cart-item__sku').each(function() {
+        const codeString = $(this).text().trim();
+        if (codeString) visibleCartSkus.push(codeString.toUpperCase());
+      });
+    }
+
+    const activeAppliedVouchers = [];
+    $('.voucher-applied-code__name').each(function() {
+      const activeCode = $(this).text().trim();
+      if (activeCode) activeAppliedVouchers.push(activeCode.toUpperCase());
+    });
+
+    promotions.forEach(item => {
+      if (item.site !== currentLang) return;
+
+      const startTimestamp = item.validStart ? new Date(item.validStart) : null;
+      const validEndTimestamp = item.validEnd ? new Date(item.validEnd) : null;
+      const displayEndTimestamp = item.displayEnd ? new Date(item.displayEnd) : null;
+
+      if (startTimestamp && evalNow < startTimestamp) return;
+
+      let statusState = 'ACTIVE';
+      if (validEndTimestamp && evalNow > validEndTimestamp) {
+        statusState = 'EXPIRED';
+      } else if (validEndTimestamp) {
+        const alertBufferMs = 5 * 24 * 60 * 60 * 1000;
+        if ((validEndTimestamp.getTime() - evalNow.getTime()) <= alertBufferMs) {
+          statusState = 'END_SOON';
+        }
+      }
+
+      const isExpired = statusState === 'EXPIRED';
+
+      const matchesHrefInclude = (hrefConfig, targetUrl) => {
+        if (!hrefConfig || hrefConfig.trim() === '') return true;
+        return hrefConfig.split(',').map(s => s.trim()).some(condition => targetUrl.includes(condition));
+      };
+
+      if (pageMode === 'campaign') {
+        if (!matchesHrefInclude(item.hrefInclude, evalUrl)) return;
+        if (displayEndTimestamp && evalNow > displayEndTimestamp) return;
+      } 
+      else if (pageMode === 'product') {
+        if (isExpired) return;
+        if (!matchesHrefInclude(item.hrefInclude, evalUrl)) return;
+      } 
+      else if (pageMode === 'cart') {
+        if (isExpired) return;
+        if (item.hrefInclude && item.hrefInclude.trim() !== '') {
+          const cartConditions = item.hrefInclude.split(',').map(s => s.trim());
+          const matchCartUrl = cartConditions.some(condition => evalUrl.includes(condition) || condition === '/cart' || condition === '/checkout');
+          if (!matchCartUrl) return;
+        }
+
+        if (item.skuInclude && item.skuInclude.trim() !== "") {
+          const targetPrefixes = item.skuInclude.split(',').map(s => s.trim().toUpperCase());
+          const matchIsFound = visibleCartSkus.some(cartSku => {
+            return targetPrefixes.some(prefix => cartSku.startsWith(prefix));
+          });
+          if (!matchIsFound) return; 
+        }
+
+        if (item.voucher && item.voucher.trim() !== "") {
+          if (activeAppliedVouchers.includes(item.voucher.trim().toUpperCase())) return;
+        }
+      }
+
+      const payload = {
+        data: item,
+        status: statusState,
+        expiryDateObj: validEndTimestamp,
+        isUrgent: statusState === 'END_SOON',
+        sortOrder: parseInt(item.displayOrder, 10) || 999
+      };
+
+      if (isExpired) {
+        matchedExpiredCollection.push(payload);
+      } else {
+        matchedActiveCollection.push(payload);
+      }
+    });
+
+    matchedActiveCollection.sort((a, b) => a.sortOrder - b.sortOrder);
+    matchedExpiredCollection.sort((a, b) => a.sortOrder - b.sortOrder);
+
+    const compiledDataSet = matchedActiveCollection.concat(matchedExpiredCollection);
+    
+    // Clear out UI component container if no promotion targets match the criteria rules
+    if (compiledDataSet.length === 0) {
+      $('#insider-promo-system-root').hide().empty();
+      return;
+    }
+
+    renderSystemComponent(compiledDataSet, pageMode);
+  }
+
+  function renderSystemComponent(dataset, pageMode) {
+    const $root = $('#insider-promo-system-root');
+    $root.empty().removeClass('mode-campaign mode-product mode-cart is-english');
+
+    if (currentLang === '/hk_en/') {
+      $root.addClass('is-english');
+    }
+    $root.addClass(`mode-${pageMode}`);
+
+    if (pageMode === 'campaign') {
+      renderCampaignLayout($root, dataset);
+    } else if (pageMode === 'product') {
+      renderProductLayout($root, dataset);
+    } else if (pageMode === 'cart') {
+      renderCartLayout($root, dataset);
+    }
+
+    $root.show();
+  }
+
+  /* ==========================================================================
+     LAYOUT BUILDERS ENGINE
+     ========================================================================== */
+
+  function renderCampaignLayout($root, dataset) {
+    const html = `
+      <div class="hk-promo-slider-header">
+        <h2 class="hk-promo-slider-title">${locale.headerTitle}</h2>
+      </div>
+      <div class="hk-promo-slider-track-wrapper">
+        <div class="hk-promo-slider-track" id="hk-promo-render-track"></div>
+      </div>
+      <div class="hk-promo-slider-controls">
+        <div class="hk-promo-indicator-track">
+          <div class="hk-promo-indicator-bar" id="hk-promo-scroll-bar"></div>
+        </div>
+        <div class="hk-promo-arrow-buttons">
+          <button 
+            class="hk-promo-arrow btn-prev" 
+            aria-label="Previous positions" 
+            data-tracking="shop-offer-promotion-prev-button-click"
+            an-tr="shop-offer-promotion-prev-button-click" 
+            an-ca="shop-offer-promotion-prev-button-click" 
+            an-ac="shop-offer-promotion-prev-button-click" 
+            an-la="shop-offer-promotion-prev-button-click"
+          disabled>
+            <svg viewBox="0 0 24 24"><path d="M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z"/></svg>
+          </button>
+          <button 
+            class="hk-promo-arrow btn-next" 
+            aria-label="Next positions"
+            data-tracking="shop-offer-promotion-next-button-click"
+            an-tr="shop-offer-promotion-next-button-click" 
+            an-ca="shop-offer-promotion-next-button-click" 
+            an-ac="shop-offer-promotion-next-button-click" 
+            an-la="shop-offer-promotion-next-button-click"
+          >
+            <svg viewBox="0 0 24 24"><path d="M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z"/></svg>
+          </button>
+        </div>
+      </div>
+    `;
+    $root.append(html);
+    const $track = $('#hk-promo-render-track');
+
+    dataset.forEach(card => {
+      $track.append(generateCampaignCardHtml(card));
+    });
+
+    initCampaignSliderEngine();
+  }
+
+  function renderProductLayout($root, dataset) {
+    if (dataset.length === 1) {
+      const $stack = $('<div class="hk-vertical-cards-stack"></div>');
+      $stack.append(generateVerticalRowHtml(dataset[0], 'product'));
+      $root.append($stack);
+      bindVerticalEvents($root);
+    } else {
+      const topPriorityDiscount = dataset[0].data.maxDiscount || '';
+      const summaryBarText = locale.productSummaryLabel(dataset.length, topPriorityDiscount);
+
+      const html = `
+        <div class="hk-vertical-list-container">
+          <div 
+            class="hk-promo-toggle-summary-bar" 
+            id="hk-product-summary-toggle" 
+            data-click-tracker="true" 
+            goal-name="pdp-toggle-voucher-block" 
+            data-tracking="pdp-toggle-voucher-block"
+            an-tr="pdp-toggle-voucher-block" 
+            an-ca="pdp toggle voucher block" 
+            an-ac="pdp toggle voucher block" 
+            an-la="pdp-toggle-voucher-block"
+          >
+            <div class="hk-promo-summary-info-wrapper">
+              <span class="hk-promo-summary-tag">%</span>
+              <span class="hk-promo-summary-text-label">${summaryBarText}</span>
+            </div>
+            <svg class="hk-promo-toggle-icon-arrow" viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+          </div>
+          <div class="hk-promo-collapsible-wrapper" id="hk-product-collapsible">
+            <div class="hk-promo-collapsible-inner-content">
+              <div class="hk-vertical-cards-stack" id="hk-product-vertical-cards"></div>
+            </div>
+          </div>
+        </div>
+      `;
+      $root.append(html);
+      const $cardsContainer = $('#hk-product-vertical-cards');
+
+      dataset.forEach(card => {
+        $cardsContainer.append(generateVerticalRowHtml(card, 'product'));
+      });
+
+      $('#hk-product-summary-toggle').on('click', function() {
+        const $bar = $(this);
+        const $wrapper = $('#hk-product-collapsible');
+        
+        if ($wrapper.hasClass('is-open')) {
+          $wrapper.removeClass('is-open');
+          $bar.removeClass('is-expanded');
+        } else {
+          $wrapper.addClass('is-open');
+          $bar.addClass('is-expanded');
+        }
+      });
+
+      bindVerticalEvents($root);
+    }
+  }
+
+  function renderCartLayout($root, dataset) {
+    const html = `
+      <div class="hk-vertical-list-container">
+        <div class="hk-vertical-cards-stack" id="hk-cart-visible-stack"></div>
+        ${dataset.length > 2 ? `
+          <div class="hk-promo-collapsible-wrapper" id="hk-cart-collapsible">
+            <div class="hk-promo-collapsible-inner-content">
+              <div class="hk-vertical-cards-stack" id="hk-cart-hidden-stack"></div>
+            </div>
+          </div>
+          <div 
+            class="hk-cart-list-expansion-trigger-bar" 
+            id="hk-cart-summary-toggle"
+            data-click-tracker="true" 
+            goal-name="cart-toggle-voucher-block" 
+            data-tracking="cart-toggle-voucher-block"
+            an-tr="cart-toggle-voucher-block" 
+            an-ca="cart toggle voucher block" 
+            an-ac="cart toggle voucher block" 
+            an-la="cart-toggle-voucher-block"
+          >
+            <span class="hk-cart-toggle-text-label">${locale.toggleShowMore}</span>
+            <svg viewBox="0 0 24 24"><path d="M16.59 8.59L12 13.17 7.41 8.59 6 10l6 6 6-6z"/></svg>
+          </div>
+        ` : ''}
+      </div>
+    `;
+    $root.append(html);
+
+    const $visibleStack = $('#hk-cart-visible-stack');
+    const $hiddenStack = $('#hk-cart-hidden-stack');
+
+    dataset.forEach((card, index) => {
+      if (index < 2) {
+        $visibleStack.append(generateVerticalRowHtml(card, 'cart'));
+      } else {
+        $hiddenStack.append(generateVerticalRowHtml(card, 'cart'));
+      }
+    });
+
+    if (dataset.length > 2) {
+      $('#hk-cart-summary-toggle').on('click', function() {
+        const $bar = $(this);
+        const $wrapper = $('#hk-cart-collapsible');
+        const $label = $bar.find('.hk-cart-toggle-text-label');
+
+        if ($wrapper.hasClass('is-open')) {
+          $wrapper.removeClass('is-open');
+          $bar.removeClass('is-expanded');
+          $label.text(locale.toggleShowMore);
+        } else {
+          $wrapper.addClass('is-open');
+          $bar.addClass('is-expanded');
+          $label.text(locale.toggleCollapse);
+        }
+      });
+    }
+
+    appendCartItemTooltips(dataset);
+    bindVerticalEvents($root);
+  }
+
+  /* ==========================================================================
+     HTML DOM STRING GENERATION SEGMENTS
+     ========================================================================== */
+
+  function generateCampaignCardHtml(card) {
+    const item = card.data;
+    const isExpired = card.status === 'EXPIRED';
+    const isEndSoon = card.status === 'END_SOON';
+    const hasVoucher = item.voucher && item.voucher.trim() !== '' && !isExpired;
+    
+    let dateLabel = card.expiryDateObj ? locale.dateString(card.expiryDateObj) : '';
+
+    let cardClasses = 'hk-promo-card';
+    if (!hasVoucher) cardClasses += ' no-voucher';
+    if (isExpired) cardClasses += ' is-expired';
+
+    let html = `
+      <div class="${cardClasses}" data-id="${item.id}">
+        <div class="hk-promo-card-top">
+          ${item.tncLink ? `
+            <a class="hk-promo-card-tnc-trigger" href="${item.tncLink}" target="_blank" rel="noopener" data-title="${locale.tncTooltip}">
+              <svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg>
+            </a>
+          ` : ''}
+          <div class="hk-promo-card-branding">
+            <img class="hk-promo-card-logo" src="${item.logo}" alt="${item.title}" loading="lazy">
+          </div>
+          <div>
+            <h3 class="hk-promo-card-title">${item.title}</h3>
+            <p class="hk-promo-card-desc">${item.description}</p>
+          </div>
+        </div>
+        <div class="hk-promo-card-bottom">
+    `;
+
+    if (hasVoucher) {
+      html += `
+        <div class="hk-promo-card-bottom-row">
+          <div class="hk-promo-card-meta">
+            <div class="hk-promo-card-voucher-label">${locale.voucherPre}<span class="hk-promo-card-voucher-code">${item.voucher}</span></div>
+            <div class="hk-promo-card-expiry">
+              <span class="hk-promo-card-expiry">${dateLabel}</span>
+              ${isEndSoon ? `<span class="hk-promo-card-status-indicator">${locale.endSoon}</span>` : ''}
+            </div>
+          </div>
+          <button 
+            class="hk-promo-copy-btn hk-offer-page-btn" 
+            data-voucher="${item.voucher}" 
+            data-click-tracker="true" 
+            goal-name="shop-offer-page-copy-code" 
+            an-tr="shop-offer-copy-code shop-offer-copy-code-${item.id}" 
+            an-ca="copy code click" 
+            an-ac="shop offer page promotions" 
+            an-la="shop-offer-copy-code-${item.id}"
+            data-tracking="shop-offer-copy-code-${item.id}"
+          >
+            ${locale.copyBtn}
+          </button>
+        </div>
+      `;
+    } else {
+      html += `
+        <div class="hk-promo-card-bottom-row">
+          <div class="hk-promo-card-meta">
+            <div class="hk-promo-card-expiry">
+              <span class="hk-promo-card-expiry">${dateLabel}</span>
+              ${isEndSoon ? `<span class="hk-promo-card-status-indicator">${locale.endSoon}</span>` : ''}
+            </div>
+          </div>
+          ${isExpired ? `<span class="hk-promo-card-status-indicator">${locale.expired}</span>` : ''}
+        </div>
+      `;
+    }
+
+    html += `</div></div>`;
+    return html;
+  }
+
+  function generateVerticalRowHtml(card, viewContext) {
+    const item = card.data;
+    const dateLabel = card.expiryDateObj ? locale.dateStringShort(card.expiryDateObj) : '';
+    const hasVoucher = item.voucher && item.voucher.trim() !== "";
+    
+    let metaClass = "hk-vertical-promo-row-meta-line";
+    if (card.isUrgent) {
+      metaClass += " is-urgent";
+    }
+
+    let actionButtonMarkup = '';
+    if (viewContext === 'product') {
+      if (hasVoucher) {
+        actionButtonMarkup = `
+          <button 
+            class="hk-vertical-action-button hk-promo-copy-btn" 
+            data-voucher="${item.voucher}" 
+            data-click-tracker="true" 
+            goal-name="pdp-copy-code" 
+            an-tr="pdp-copy-code pdp-copy-code-${item.id}" 
+            an-ca="copy code click" 
+            an-ac="pd page promotions" 
+            an-la="pdp-copy-code-${item.id}"
+          >
+            ${locale.copyBtn}
+          </button>
+        `;
+      }
+    } else if (viewContext === 'cart') {
+      if (hasVoucher) {
+        actionButtonMarkup = `
+          <a 
+            class="hk-vertical-action-button hk-promo-apply-link-btn" 
+            href="#" 
+            data-voucher="${item.voucher}" 
+            data-click-tracker="true" 
+            goal-name="cart-apply-code" 
+            an-tr="apply-code apply-code-${item.id}" 
+            an-ca="cart apply code click" 
+            an-ac="cart page promotions" 
+            an-la="apply-code-${item.id}"
+            data-tracking="apply-code-${item.id}"
+          >
+            ${locale.applyBtn}
+          </a>
+        `;
+      }
+    }
+
+    let inlineMetaString = dateLabel;
+    if (hasVoucher) {
+      inlineMetaString = `${locale.voucherPre}<span class="hk-vertical-promo-voucher-code">${item.voucher}</span> &nbsp; ${dateLabel}`;
+    }
+
+    return `
+      <div class="hk-vertical-promo-row-item" data-id="${item.id}">
+        <div class="hk-vertical-promo-left-panel">
+          <img class="hk-vertical-promo-row-logo" src="${item.logo}" alt="Promo Icon" loading="lazy">
+        </div>
+        <div class="hk-vertical-promo-center-panel">
+          <h4 class="hk-vertical-promo-row-title">${item.title}</h4>
+          <p class="hk-vertical-promo-row-desc">${item.description}</p>
+          <div class="${metaClass}">
+            ${inlineMetaString}
+            ${item.tncLink ? `<a class="hk-vertical-promo-tnc-link-anchor" href="${item.tncLink}" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-6h2v6zm0-8h-2V7h2v2z"/></svg></a>` : ''}
+          </div>
+        </div>
+        <div class="hk-vertical-promo-right-panel">
+          ${actionButtonMarkup}
+        </div>
+      </div>
+    `;
+  }
+
+  /* ==========================================================================
+     INTERACTIVE FUNCTIONAL ENGINES BOUNDS
+     ========================================================================== */
+
+  function bindVerticalEvents($root) {
+    $root.off('click', '.hk-promo-copy-btn').on('click', '.hk-promo-copy-btn', function(e) {
+      e.preventDefault();
+      const $btn = $(this);
+      const targetVoucherCode = $btn.attr('data-voucher');
+      const trackingGoal = $btn.attr('goal-name') || 'shop-offer-page-copy-code';
+      const adobeLaValue = $btn.attr('an-la') || '';
+
+      // Prepend 'sehk-ins-' prefix to GA event name
+      const gaEventName = trackingGoal.startsWith('sehk-ins-') ? trackingGoal : 'sehk-ins-' + trackingGoal;
+
+      // Google Analytics 4 (GA4) Tracking Payload Injection
+      if (typeof window.dataLayer !== 'undefined') {
+        window.dataLayer.push({
+          event: gaEventName,
+          voucher_code: targetVoucherCode,
+          page_mode: $root.hasClass('mode-cart') ? 'cart' : ($root.hasClass('mode-product') ? 'product' : 'campaign'),
+          action_type: 'copy'
+        });
+      }
+
+      // Adobe Analytics Tracking Payload Execution
+      if (typeof window.s !== 'undefined' && typeof window.s.tl === 'function') {
+        const aaLaName = adobeLaValue.startsWith('sehk-ins-') ? adobeLaValue : 'sehk-ins-' + adobeLaValue;
+        
+        window.s.linkTrackVars = 'prop11,eVar11,events';
+        window.s.linkTrackEvents = 'event11';
+        window.s.prop11 = aaLaName;
+        window.s.eVar11 = targetVoucherCode;
+        window.s.events = 'event11';
+        window.s.tl($btn[0], 'o', 'Voucher Copy Action');
+      }
+
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(targetVoucherCode).then(updateUiState, handleFallbackCopy);
+      } else {
+        handleFallbackCopy();
+      }
+
+      function handleFallbackCopy() {
+        const $tempTextArea = $('<textarea>');
+        $tempTextArea.val(targetVoucherCode).css({ position: 'absolute', left: '-9999px' });
+        $('body').append($tempTextArea);
+        $tempTextArea.select();
+        try {
+          document.execCommand('copy');
+          updateUiState();
+        } catch (err) {
+          console.error('Fallback copy operational malfunction logged:', err);
+        }
+        $tempTextArea.remove();
+      }
+
+      function updateUiState() {
+        $btn.addClass('copied').text(locale.copiedBtn);
+        setTimeout(() => {
+          $btn.removeClass('copied').text(locale.copyBtn);
+        }, 10000);
+      }
+    });
+
+    $root.off('click', '.hk-promo-apply-link-btn').on('click', '.hk-promo-apply-link-btn', function(e) {
+      const $link = $(this);
+      const analyticGoalName = $link.attr('goal-name') || 'cart-apply-code';
+      const adobeLaValue = $link.attr('an-la') || '';
+      const extractedVoucherParam = new URL($link.attr('href')).searchParams.get('voucherCode') || '';
+
+      // Prepend 'sehk-ins-' prefix to GA event name
+      const gaEventName = analyticGoalName.startsWith('sehk-ins-') ? analyticGoalName : 'sehk-ins-' + analyticGoalName;
+
+      // Google Analytics 4 (GA4) Tracking Payload Injection
+      if (typeof window.dataLayer !== 'undefined') {
+        window.dataLayer.push({
+          event: gaEventName,
+          voucher_code: extractedVoucherParam,
+          page_mode: 'cart',
+          action_type: 'apply'
+        });
+      }
+
+      // Adobe Analytics Tracking Payload Execution
+      if (typeof window.s !== 'undefined' && typeof window.s.tl === 'function') {
+        const aaLaName = adobeLaValue.startsWith('sehk-ins-') ? adobeLaValue : 'sehk-ins-' + adobeLaValue;
+
+        window.s.linkTrackVars = 'prop11,eVar11,events';
+        window.s.linkTrackEvents = 'event12';
+        window.s.prop11 = aaLaName;
+        window.s.eVar11 = extractedVoucherParam;
+        window.s.events = 'event12';
+        window.s.tl($link[0], 'o', 'Voucher Apply Action');
+      }
+    });
+  }
+
+  function initCampaignSliderEngine() {
+    const trackElement = document.getElementById('hk-promo-render-track');
+    const $track = $(trackElement);
+    const $btnPrev = $('.btn-prev');
+    const $btnNext = $('.btn-next');
+    const $indicatorBar = $('#hk-promo-scroll-bar');
+
+    function getCardsToSwipeCount() {
+      return 1;
+    }
+
+    function updateControls() {
+      if (window.innerWidth <= 1024) return; 
+
+      const scrollLeft = $track.scrollLeft();
+      const maxScrollLeft = trackElement.scrollWidth - trackElement.clientWidth;
+
+      $btnPrev.prop('disabled', scrollLeft <= 5);
+      $btnNext.prop('disabled', maxScrollLeft <= 5 || scrollLeft >= maxScrollLeft - 5);
+
+      if (maxScrollLeft > 0) {
+        const percentage = (scrollLeft / maxScrollLeft) * 100;
+        $indicatorBar.css('width', `${percentage}%`);
+      } else {
+        $indicatorBar.css('width', '100%');
+      }
+    }
+
+    setTimeout(updateControls, 150);
+
+    $('.hk-promo-arrow').off('click').on('click', function() {
+      const direction = $(this).hasClass('btn-next') ? 1 : -1;
+      const $firstCard = $track.find('.hk-promo-card').first();
+      if ($firstCard.length === 0) return;
+
+      const cardWidth = $firstCard.outerWidth();
+      const gapValue = parseInt($track.css('gap'), 10) || 24;
+      const currentSwipeConfig = getCardsToSwipeCount();
+      const stepScrollDistance = (cardWidth + gapValue) * currentSwipeConfig;
+      
+      const targetedLeftOffset = trackElement.scrollLeft + (stepScrollDistance * direction);
+
+      $track.stop().animate({
+        scrollLeft: targetedLeftOffset
+      }, 400, 'swing');
+    });
+
+    trackElement.removeEventListener('scroll', updateControls);
+    trackElement.addEventListener('scroll', updateControls, { passive: true });
+    
+    updateControls();
+    bindVerticalEvents($track);
+  }
+
+  function appendCartItemTooltips(dataset) {
+    $('.hk-voucher-tooltip').remove();
+
+    const activeSkuPrefixes = [];
+    dataset.forEach(card => {
+      if (card.status !== 'EXPIRED' && card.data.skuInclude) {
+        card.data.skuInclude.split(',').forEach(sku => {
+          const trimmed = sku.trim().toUpperCase();
+          if (trimmed && !activeSkuPrefixes.includes(trimmed)) {
+            activeSkuPrefixes.push(trimmed);
+          }
+        });
+      }
+    });
+
+    if (activeSkuPrefixes.length === 0) return;
+
+    $('.cart-details-wrapper .cart-item').each(function() {
+      const $cartItem = $(this);
+      const modelCode = ($cartItem.attr('data-modelcode') || '').toUpperCase();
+      if (!modelCode) return;
+
+      const isEligible = activeSkuPrefixes.some(prefix => modelCode.startsWith(prefix));
+
+      if (isEligible) {
+        const $priceContainer = $cartItem.find('.price-container');
+        if ($priceContainer.length > 0) {
+          // Dynamic assignment routing utilizes the dictionary mapping configurations context
+          const $tooltip = $(`<div class="hk-voucher-tooltip" data-click-tracker="true" goal-name="cart-click-voucher-tooltip" data-tracking="cart-tooltips-scroll-${modelCode}">${locale.cartTooltipLabel}</div>`);
+          
+          $tooltip.on('click', function(e) {
+            e.preventDefault();
+            const $targetRoot = $('#insider-promo-system-root');
+            if ($targetRoot.length > 0) {
+              $('html, body').animate({
+                scrollTop: $targetRoot.offset().top - 100
+              }, 400);
+            }
+          });
+
+          $priceContainer.after($tooltip);
+        }
+      }
+    });
+  }
+
+  function initCartObserver(pageMode) {
+    if (pageMode !== 'cart') return;
+
+    const targetNode = document.querySelector('.cart-item-list, .applied-voucher'); 
+    if (!targetNode) return;
+
+    const config = { childList: true, subtree: true };
+
+    const callback = function(mutationsList, observer) {
+      let shouldRehydrate = false;
+      for (const mutation of mutationsList) {
+        if ($(mutation.target).closest('#insider-promo-system-root').length > 0) {
+          continue;
+        }
+
+        if (mutation.type === 'childList') {
+          shouldRehydrate = true;
+          break;
+        }
+      }
+
+      if (shouldRehydrate) {
+        fetchPromotionEngine(pageMode);
+        if (lastOrchestratedDataset.length > 0) {
+          appendCartItemTooltips(lastOrchestratedDataset);
+        }
+      }
+    };
+
+    const observer = new MutationObserver(callback);
+    observer.observe(targetNode, config);
+  }
+
+  // Debug execution hook context interface exposure
+  window.__InsiderPromoDebug__ = {
+    simulate: function(options = {}) {
+      console.warn("⚠️ Initializing dynamic production simulation matrix...");
+      
+      if (options.date) {
+        window.__simulatedTime__ = new Date(options.date + '+08:00');
+      }
+      if (options.url) {
+        window.__simulatedUrl__ = options.url;
+      }
+      if (options.skus) {
+        window.__simulatedSkus__ = Array.isArray(options.skus) ? options.skus : [options.skus];
+      }
+      
+      const targetMode = options.pageMode || 'campaign';
+      fetchPromotionEngine(targetMode);
+    },
+    reset: function() {
+      window.__simulatedTime__ = null;
+      window.__simulatedUrl__ = null;
+      window.__simulatedSkus__ = null;
+      location.reload();
+    }
+  };
+
+  window.applyVoucher = async function applyVoucher(voucherId, options = {}) {
+    if (!voucherId) {
+      console.error('Voucher ID is missing.');
+      return { success: false, message: 'Missing voucher ID' };
+    }
+
+    const { voucherPopup = true, lang = 'zh_HK', curr = 'HKD' } = options;
+    const url = `https://p1-sms-api-cdn.shop.samsung.com/tokocommercewebservices/v2/hk/users/current/carts/current/vouchers?lang=${encodeURIComponent(lang)}&curr=${encodeURIComponent(curr)}`;
+
+    try {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json;charset=UTF-8'
+        },
+        body: JSON.stringify({ voucherId, voucherPopup })
+      });
+
+      if (!response.ok) throw new Error(`HTTP error! Status: ${response.status}`);
+
+      const data = await response.json();
+
+      if (data.errors?.length > 0) {
+        return {
+          success: false,
+          message: data.errors.map(err => err.message).join('; '),
+          raw: data
+        };
+      }
+
+      return {
+        success: true,
+        message: data.infoMessage || 'Voucher applied successfully.',
+        raw: data
+      };
+    } catch (error) {
+      return {
+        success: false,
+        message: error.message || 'Error applying voucher.',
+        raw: null
+      };
+    }
+  };
+
+  // Global click handler (handles dynamic elements safely)
+  document.addEventListener('click', async (event) => {
+    const btn = event.target.closest('.hk-promo-apply-link-btn');
+    if (!btn) return;
+
+    event.preventDefault();
+    const voucherId = btn.getAttribute('data-voucher') || $(btn).attr('data-voucher');
+
+    if (!voucherId) {
+      console.error('Voucher ID missing from element attribute:', btn);
+      return;
+    }
+
+    const result = await window.applyVoucher(voucherId);
+    console.log('Result:', result);
+  });
+
+
+  const script = document.createElement('script');
+  script.src = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';
+  script.async = true;
+
+  script.onload = function () {
+    const SUPABASE_URL = 'https://umjcfwragogvkuqoivoi.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_6-AZIOaEAOW3jeOoYf_CEQ_d40svSiz';
+    const supabase = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+    // --- URL Parsing Engine ---
+    const rawUrl = window.location.href;
+    const urlClean = window.location.origin + window.location.pathname;
+    
+    const urlParams = new URLSearchParams(window.location.search);
+    const cid = urlParams.get('cid') || null;
+    
+    // Remove cid from search parameters to isolate all other parameters cleanly
+    urlParams.delete('cid');
+    const otherParams = urlParams.toString() || null;
+
+    // --- 1. TRACK IMPRESSIONS ON LOAD ---
+    const elementsToTrack = document.querySelectorAll('[data-tracking]');
+    const impressionPayloads = [];
+
+    elementsToTrack.forEach(el => {
+      const val = el.getAttribute('data-tracking');
+      if (val) {
+        impressionPayloads.push({
+          timestamp: new Date().toISOString(),
+          tracking_value: val,
+          url_clean: urlClean,
+          cid: cid,
+          other_params: otherParams
+        });
+      }
+    });
+
+    if (impressionPayloads.length > 0) {
+      supabase
+        .from('impressions')
+        .insert(impressionPayloads)
+        .then(({ error }) => {
+          if (error) console.error('[Supabase Tracker] Impression error:', error);
+        });
+    }
+
+    // --- 2. TRACK CLICKS ON INTERACTION ---
+    document.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-tracking]');
+      if (!button) return;
+
+      const trackingValue = button.getAttribute('data-tracking');
+      const timestamp = new Date().toISOString();
+
+      supabase
+        .from('clicks')
+        .insert([{ 
+          timestamp: timestamp, 
+          tracking_value: trackingValue,
+          url_clean: urlClean,
+          cid: cid,
+          other_params: otherParams
+        }])
+        .then(({ error }) => {
+          if (error) console.error('[Supabase Tracker] Click error:', error);
+        });
+    });
+  };
+
+  (document.head || document.documentElement).appendChild(script);
+})(jQuery);
+
+
+
+
+
